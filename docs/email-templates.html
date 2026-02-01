@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <title>PDF Extractor Email Templates</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .template-section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .template-title {
+            background: #333;
+            color: white;
+            padding: 10px 15px;
+            margin: -20px -20px 20px -20px;
+            border-radius: 8px 8px 0 0;
+        }
+        .code-block {
+            background: #f8f8f8;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            overflow-x: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .preview {
+            border: 2px dashed #ddd;
+            padding: 20px;
+            margin-top: 15px;
+            background: #fafafa;
+        }
+        h1 { color: #333; }
+        h2 { color: #666; margin-top: 0; }
+        hr { border: none; border-top: 1px solid #eee; margin: 20px 0; }
+        .variable {
+            background: #fff3cd;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+
+<h1>📧 PDF Extractor Email Templates</h1>
+<p>Gebruik deze templates in N8N voor email notificaties. Variabelen zijn gemarkeerd met <span class="variable">{{ variabele }}</span>.</p>
+
+<hr>
+
+<!-- ============================================== -->
+<!-- TEMPLATE 1: SUCCESS NOTIFICATION -->
+<!-- ============================================== -->
+<div class="template-section">
+    <div class="template-title">
+        <h2>Template 1: PDF Succesvol Verwerkt</h2>
+    </div>
+
+    <h3>Beschrijving</h3>
+    <p>Wordt verzonden wanneer een PDF succesvol is geëxtraheerd en opgeslagen.</p>
+
+    <h3>Onderwerp</h3>
+    <div class="code-block">
+        PDF Verwerkt: {{ filename }}
+    </div>
+
+    <h3>HTML Body</h3>
+    <div class="code-block">
+&lt;html&gt;
+&lt;body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"&gt;
+  &lt;div style="background-color: #4CAF50; color: white; padding: 20px; text-align: center;"&gt;
+    &lt;h1 style="margin: 0;"&gt;✅ PDF Succesvol Verwerkt&lt;/h1&gt;
+  &lt;/div&gt;
+
+  &lt;div style="padding: 20px;"&gt;
+    &lt;h2&gt;Document Details&lt;/h2&gt;
+    &lt;table style="width: 100%; border-collapse: collapse;"&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;&lt;strong&gt;Bestandsnaam:&lt;/strong&gt;&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;{{ filename }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;&lt;strong&gt;Bron:&lt;/strong&gt;&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;{{ source }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;&lt;strong&gt;Aantal woorden:&lt;/strong&gt;&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;{{ wordCount }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;&lt;strong&gt;Verwerkt op:&lt;/strong&gt;&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;{{ processedAt }}&lt;/td&gt;
+      &lt;/tr&gt;
+    &lt;/table&gt;
+
+    &lt;h3&gt;Geëxtraheerde Tekst (Preview)&lt;/h3&gt;
+    &lt;div style="background-color: #f5f5f5; padding: 15px; border-radius: 5px; max-height: 300px; overflow-y: auto;"&gt;
+      &lt;pre style="white-space: pre-wrap; word-wrap: break-word; margin: 0;"&gt;{{ textPreview }}&lt;/pre&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div style="background-color: #f5f5f5; padding: 15px; text-align: center; font-size: 12px; color: #666;"&gt;
+    Dit is een automatisch gegenereerd bericht van het PDF Extraction System.
+  &lt;/div&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+    </div>
+
+    <h3>Variabelen</h3>
+    <ul>
+        <li><span class="variable">{{ filename }}</span> - Naam van het PDF bestand</li>
+        <li><span class="variable">{{ source }}</span> - Bron (Email, Upload, API, Folder)</li>
+        <li><span class="variable">{{ wordCount }}</span> - Aantal geëxtraheerde woorden</li>
+        <li><span class="variable">{{ processedAt }}</span> - Timestamp van verwerking</li>
+        <li><span class="variable">{{ textPreview }}</span> - Eerste 1000 karakters van tekst</li>
+    </ul>
+</div>
+
+<!-- ============================================== -->
+<!-- TEMPLATE 2: ERROR NOTIFICATION -->
+<!-- ============================================== -->
+<div class="template-section">
+    <div class="template-title">
+        <h2>Template 2: PDF Verwerking Mislukt</h2>
+    </div>
+
+    <h3>Beschrijving</h3>
+    <p>Wordt verzonden wanneer een PDF niet kan worden verwerkt.</p>
+
+    <h3>Onderwerp</h3>
+    <div class="code-block">
+        ⚠️ FOUT bij PDF Verwerking: {{ filename }}
+    </div>
+
+    <h3>HTML Body</h3>
+    <div class="code-block">
+&lt;html&gt;
+&lt;body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"&gt;
+  &lt;div style="background-color: #f44336; color: white; padding: 20px; text-align: center;"&gt;
+    &lt;h1 style="margin: 0;"&gt;❌ PDF Verwerking Mislukt&lt;/h1&gt;
+  &lt;/div&gt;
+
+  &lt;div style="padding: 20px;"&gt;
+    &lt;h2&gt;Document Details&lt;/h2&gt;
+    &lt;table style="width: 100%; border-collapse: collapse;"&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;&lt;strong&gt;Bestandsnaam:&lt;/strong&gt;&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;{{ filename }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;&lt;strong&gt;Bron:&lt;/strong&gt;&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;{{ source }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;&lt;strong&gt;Ontvangen op:&lt;/strong&gt;&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;{{ receivedAt }}&lt;/td&gt;
+      &lt;/tr&gt;
+    &lt;/table&gt;
+
+    &lt;h3 style="color: #f44336;"&gt;Foutmelding&lt;/h3&gt;
+    &lt;div style="background-color: #ffebee; padding: 15px; border-radius: 5px; border-left: 4px solid #f44336;"&gt;
+      &lt;pre style="white-space: pre-wrap; word-wrap: break-word; color: #c62828; margin: 0;"&gt;{{ errorMessage }}&lt;/pre&gt;
+    &lt;/div&gt;
+
+    &lt;h3&gt;Mogelijke Oorzaken&lt;/h3&gt;
+    &lt;ul&gt;
+      &lt;li&gt;Het PDF bestand is beschadigd of ongeldig&lt;/li&gt;
+      &lt;li&gt;Het bestand is met een wachtwoord beveiligd&lt;/li&gt;
+      &lt;li&gt;Het bestand bevat alleen afbeeldingen (geen tekst)&lt;/li&gt;
+      &lt;li&gt;De PDF Extractor service is tijdelijk niet beschikbaar&lt;/li&gt;
+    &lt;/ul&gt;
+
+    &lt;h3&gt;Actie Vereist&lt;/h3&gt;
+    &lt;p&gt;Controleer het originele PDF bestand en probeer het opnieuw te verwerken.&lt;/p&gt;
+  &lt;/div&gt;
+
+  &lt;div style="background-color: #f5f5f5; padding: 15px; text-align: center; font-size: 12px; color: #666;"&gt;
+    Dit is een automatisch gegenereerd bericht van het PDF Extraction System.
+  &lt;/div&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+    </div>
+
+    <h3>Variabelen</h3>
+    <ul>
+        <li><span class="variable">{{ filename }}</span> - Naam van het PDF bestand</li>
+        <li><span class="variable">{{ source }}</span> - Bron van het bestand</li>
+        <li><span class="variable">{{ receivedAt }}</span> - Wanneer het bestand ontvangen is</li>
+        <li><span class="variable">{{ errorMessage }}</span> - De foutmelding van de service</li>
+    </ul>
+</div>
+
+<!-- ============================================== -->
+<!-- TEMPLATE 3: DAILY SUMMARY -->
+<!-- ============================================== -->
+<div class="template-section">
+    <div class="template-title">
+        <h2>Template 3: Dagelijkse Samenvatting</h2>
+    </div>
+
+    <h3>Beschrijving</h3>
+    <p>Dagelijks overzicht van alle verwerkte documenten.</p>
+
+    <h3>Onderwerp</h3>
+    <div class="code-block">
+        📊 PDF Verwerking Dagrapport - {{ date }} - {{ totalProcessed }} documenten
+    </div>
+
+    <h3>HTML Body</h3>
+    <div class="code-block">
+&lt;html&gt;
+&lt;body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"&gt;
+  &lt;div style="background-color: #2196F3; color: white; padding: 20px; text-align: center;"&gt;
+    &lt;h1 style="margin: 0;"&gt;📊 Dagelijks PDF Rapport&lt;/h1&gt;
+    &lt;p style="margin: 10px 0 0 0;"&gt;{{ date }}&lt;/p&gt;
+  &lt;/div&gt;
+
+  &lt;div style="padding: 20px;"&gt;
+    &lt;h2&gt;Samenvatting&lt;/h2&gt;
+    &lt;table style="width: 100%; text-align: center;"&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 15px; background-color: #e3f2fd; border-radius: 5px;"&gt;
+          &lt;div style="font-size: 32px; font-weight: bold; color: #1976D2;"&gt;{{ totalProcessed }}&lt;/div&gt;
+          &lt;div style="color: #666;"&gt;Totaal Verwerkt&lt;/div&gt;
+        &lt;/td&gt;
+        &lt;td style="width: 10px;"&gt;&lt;/td&gt;
+        &lt;td style="padding: 15px; background-color: #e8f5e9; border-radius: 5px;"&gt;
+          &lt;div style="font-size: 32px; font-weight: bold; color: #388E3C;"&gt;{{ successCount }}&lt;/div&gt;
+          &lt;div style="color: #666;"&gt;Succesvol&lt;/div&gt;
+        &lt;/td&gt;
+        &lt;td style="width: 10px;"&gt;&lt;/td&gt;
+        &lt;td style="padding: 15px; background-color: #ffebee; border-radius: 5px;"&gt;
+          &lt;div style="font-size: 32px; font-weight: bold; color: #D32F2F;"&gt;{{ failedCount }}&lt;/div&gt;
+          &lt;div style="color: #666;"&gt;Mislukt&lt;/div&gt;
+        &lt;/td&gt;
+      &lt;/tr&gt;
+    &lt;/table&gt;
+
+    &lt;h2 style="margin-top: 30px;"&gt;Statistieken&lt;/h2&gt;
+    &lt;table style="width: 100%; border-collapse: collapse;"&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;Totaal woorden geëxtraheerd&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd; text-align: right; font-weight: bold;"&gt;{{ totalWords }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;Via Email&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd; text-align: right;"&gt;{{ emailCount }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;Via API/Webhook&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd; text-align: right;"&gt;{{ apiCount }}&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd;"&gt;Via Folder Monitoring&lt;/td&gt;
+        &lt;td style="padding: 10px; border-bottom: 1px solid #ddd; text-align: right;"&gt;{{ folderCount }}&lt;/td&gt;
+      &lt;/tr&gt;
+    &lt;/table&gt;
+
+    &lt;h2 style="margin-top: 30px;"&gt;Recente Documenten&lt;/h2&gt;
+    &lt;table style="width: 100%; border-collapse: collapse;"&gt;
+      &lt;thead&gt;
+        &lt;tr style="background-color: #f5f5f5;"&gt;
+          &lt;th style="padding: 10px; border: 1px solid #ddd; text-align: left;"&gt;Bestand&lt;/th&gt;
+          &lt;th style="padding: 10px; border: 1px solid #ddd; text-align: center;"&gt;Status&lt;/th&gt;
+          &lt;th style="padding: 10px; border: 1px solid #ddd; text-align: right;"&gt;Woorden&lt;/th&gt;
+        &lt;/tr&gt;
+      &lt;/thead&gt;
+      &lt;tbody&gt;
+        {{ documentRows }}
+      &lt;/tbody&gt;
+    &lt;/table&gt;
+  &lt;/div&gt;
+
+  &lt;div style="background-color: #f5f5f5; padding: 15px; text-align: center; font-size: 12px; color: #666;"&gt;
+    PDF Extraction System - Automatisch Dagrapport&lt;br&gt;
+    &lt;a href="{{ airtableUrl }}" style="color: #2196F3;"&gt;Bekijk alle documenten in Airtable&lt;/a&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+    </div>
+
+    <h3>Variabelen</h3>
+    <ul>
+        <li><span class="variable">{{ date }}</span> - Datum van rapport</li>
+        <li><span class="variable">{{ totalProcessed }}</span> - Totaal aantal verwerkte documenten</li>
+        <li><span class="variable">{{ successCount }}</span> - Aantal succesvol verwerkt</li>
+        <li><span class="variable">{{ failedCount }}</span> - Aantal mislukt</li>
+        <li><span class="variable">{{ totalWords }}</span> - Totaal geëxtraheerde woorden</li>
+        <li><span class="variable">{{ emailCount }}</span> - Documenten via email</li>
+        <li><span class="variable">{{ apiCount }}</span> - Documenten via API</li>
+        <li><span class="variable">{{ folderCount }}</span> - Documenten via folder monitoring</li>
+        <li><span class="variable">{{ documentRows }}</span> - HTML tabel rijen met documenten</li>
+        <li><span class="variable">{{ airtableUrl }}</span> - Link naar Airtable base</li>
+    </ul>
+</div>
+
+<!-- ============================================== -->
+<!-- TEMPLATE 4: WEBHOOK RESPONSE -->
+<!-- ============================================== -->
+<div class="template-section">
+    <div class="template-title">
+        <h2>Template 4: Batch Verwerking Voltooid</h2>
+    </div>
+
+    <h3>Beschrijving</h3>
+    <p>Bevestiging na webhook batch verwerking.</p>
+
+    <h3>Onderwerp</h3>
+    <div class="code-block">
+        ✅ Batch Verwerking Voltooid - {{ batchCount }} documenten
+    </div>
+
+    <h3>HTML Body</h3>
+    <div class="code-block">
+&lt;html&gt;
+&lt;body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"&gt;
+  &lt;div style="background-color: #9C27B0; color: white; padding: 20px; text-align: center;"&gt;
+    &lt;h1 style="margin: 0;"&gt;🔄 Batch Verwerking Voltooid&lt;/h1&gt;
+  &lt;/div&gt;
+
+  &lt;div style="padding: 20px;"&gt;
+    &lt;h2&gt;Resultaten&lt;/h2&gt;
+    &lt;p&gt;De batch verwerking is voltooid met de volgende resultaten:&lt;/p&gt;
+
+    &lt;table style="width: 100%; text-align: center; margin: 20px 0;"&gt;
+      &lt;tr&gt;
+        &lt;td style="padding: 15px; background-color: #f3e5f5; border-radius: 5px;"&gt;
+          &lt;div style="font-size: 24px; font-weight: bold; color: #7B1FA2;"&gt;{{ batchCount }}&lt;/div&gt;
+          &lt;div style="color: #666;"&gt;Verwerkt&lt;/div&gt;
+        &lt;/td&gt;
+        &lt;td style="width: 10px;"&gt;&lt;/td&gt;
+        &lt;td style="padding: 15px; background-color: #e8f5e9; border-radius: 5px;"&gt;
+          &lt;div style="font-size: 24px; font-weight: bold; color: #388E3C;"&gt;{{ successCount }}&lt;/div&gt;
+          &lt;div style="color: #666;"&gt;OK&lt;/div&gt;
+        &lt;/td&gt;
+        &lt;td style="width: 10px;"&gt;&lt;/td&gt;
+        &lt;td style="padding: 15px; background-color: #ffebee; border-radius: 5px;"&gt;
+          &lt;div style="font-size: 24px; font-weight: bold; color: #D32F2F;"&gt;{{ failedCount }}&lt;/div&gt;
+          &lt;div style="color: #666;"&gt;Fout&lt;/div&gt;
+        &lt;/td&gt;
+      &lt;/tr&gt;
+    &lt;/table&gt;
+
+    &lt;h3&gt;Verwerkte Bestanden&lt;/h3&gt;
+    &lt;ul&gt;
+      {{ fileList }}
+    &lt;/ul&gt;
+
+    &lt;div style="background-color: #f5f5f5; padding: 15px; border-radius: 5px; margin-top: 20px;"&gt;
+      &lt;strong&gt;Batch ID:&lt;/strong&gt; {{ batchId }}&lt;br&gt;
+      &lt;strong&gt;Verwerkt op:&lt;/strong&gt; {{ processedAt }}
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div style="background-color: #f5f5f5; padding: 15px; text-align: center; font-size: 12px; color: #666;"&gt;
+    PDF Extraction System - Webhook Batch Processing
+  &lt;/div&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+    </div>
+
+    <h3>Variabelen</h3>
+    <ul>
+        <li><span class="variable">{{ batchCount }}</span> - Totaal aantal in batch</li>
+        <li><span class="variable">{{ successCount }}</span> - Aantal succesvol</li>
+        <li><span class="variable">{{ failedCount }}</span> - Aantal mislukt</li>
+        <li><span class="variable">{{ fileList }}</span> - HTML lijst met bestandsnamen</li>
+        <li><span class="variable">{{ batchId }}</span> - Unieke batch identifier</li>
+        <li><span class="variable">{{ processedAt }}</span> - Verwerking timestamp</li>
+    </ul>
+</div>
+
+<!-- ============================================== -->
+<!-- N8N EXPRESSION EXAMPLES -->
+<!-- ============================================== -->
+<div class="template-section">
+    <div class="template-title">
+        <h2>N8N Expression Voorbeelden</h2>
+    </div>
+
+    <h3>Variabelen Invullen in N8N</h3>
+    <p>Gebruik deze expressies in de N8N Email node:</p>
+
+    <div class="code-block">
+// Onderwerp
+=PDF Verwerkt: {{ $json.filename }}
+
+// Binnen HTML body
+={{ $json.filename }}
+={{ $json.wordCount }}
+={{ $json.processedAt }}
+={{ $json.extractedText.substring(0, 1000) }}
+
+// Conditionele content
+={{ $json.success ? 'Succesvol' : 'Mislukt' }}
+
+// Datum formattering
+={{ new Date($json.processedAt).toLocaleDateString('nl-NL') }}
+
+// Array iteratie voor documentRows
+={{ $json.results.map(r => `
+  &lt;tr&gt;
+    &lt;td&gt;${r.filename}&lt;/td&gt;
+    &lt;td&gt;${r.status}&lt;/td&gt;
+    &lt;td&gt;${r.wordCount}&lt;/td&gt;
+  &lt;/tr&gt;
+`).join('') }}
+    </div>
+</div>
+
+</body>
+</html>

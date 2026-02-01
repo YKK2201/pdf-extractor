@@ -1,0 +1,481 @@
+{
+  "name": "Scheduled Google Drive PDF Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "operation": "list",
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GOOGLE_DRIVE_FOLDER_ID || 'root' }}"
+        },
+        "filters": {
+          "driveId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "My Drive"
+          },
+          "mimeType": "application/pdf"
+        },
+        "options": {}
+      },
+      "id": "list-pdfs",
+      "name": "List PDFs in Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [460, 300],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "5",
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Documents"
+        },
+        "filterByFormula": "={Source} = 'Folder'",
+        "options": {
+          "fields": ["Filename"]
+        }
+      },
+      "id": "get-processed",
+      "name": "Get Already Processed",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [460, 500],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "2",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Get list of PDFs from Google Drive\nconst driveFiles = $('List PDFs in Folder').all().map(item => ({\n  id: item.json.id,\n  name: item.json.name,\n  mimeType: item.json.mimeType,\n  createdTime: item.json.createdTime,\n  modifiedTime: item.json.modifiedTime,\n  webViewLink: item.json.webViewLink\n}));\n\n// Get already processed filenames\nconst processedItems = $('Get Already Processed').all();\nconst processedNames = new Set(\n  processedItems.map(item => item.json.fields?.Filename || item.json.Filename)\n);\n\n// Filter to only new PDFs\nconst newPdfs = driveFiles.filter(f => !processedNames.has(f.name));\n\nif (newPdfs.length === 0) {\n  return { json: { noNewFiles: true, message: 'No new PDF files to process' } };\n}\n\nreturn newPdfs.map(pdf => ({ json: pdf }));"
+      },
+      "id": "filter-new-pdfs",
+      "name": "Filter New PDFs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.noNewFiles }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-new-files",
+      "name": "Has New Files?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {},
+      "id": "no-new-files",
+      "name": "No New Files - End",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1120, 500]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "options": {}
+      },
+      "id": "download-from-drive",
+      "name": "Download from Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1120, 300],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "5",
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PDF_EXTRACTOR_URL || 'http://pdf-extractor:8080' }}/extract",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "extract-text",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Combine extraction result with file metadata\nconst extraction = $input.item.json;\nconst fileInfo = $('Filter New PDFs').item.json;\n\nconst extractedText = extraction.text || '';\nconst wordCount = extractedText.split(/\\s+/).filter(w => w.length > 0).length;\n\n// Calculate file size from binary if available\nlet fileSize = 0;\nif ($input.item.binary && $input.item.binary.data) {\n  fileSize = Math.round($input.item.binary.data.fileSize / 1024); // KB\n}\n\nreturn {\n  json: {\n    filename: fileInfo.name,\n    driveFileId: fileInfo.id,\n    driveLink: fileInfo.webViewLink,\n    createdTime: fileInfo.createdTime,\n    modifiedTime: fileInfo.modifiedTime,\n    extractedText: extractedText,\n    wordCount: wordCount,\n    fileSize: fileSize,\n    success: extraction.ok === true,\n    error: extraction.error || null,\n    processedAt: new Date().toISOString()\n  }\n};"
+      },
+      "id": "process-extraction",
+      "name": "Process Extraction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Documents"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Filename": "={{ $json.filename }}",
+            "Source": "Folder",
+            "Status": "={{ $json.success ? 'Completed' : 'Failed' }}",
+            "Uploaded At": "={{ $json.createdTime }}",
+            "Processed At": "={{ $json.processedAt }}",
+            "Extracted Text": "={{ $json.extractedText }}",
+            "Word Count": "={{ $json.wordCount }}",
+            "File Size (KB)": "={{ $json.fileSize }}",
+            "Error Message": "={{ $json.error }}",
+            "Notes": "=Google Drive: {{ $json.driveLink }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "save-to-airtable",
+      "name": "Save to Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1780, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "2",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Processing Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ new Date().toISOString() }}",
+            "Action": "Extract",
+            "Details": "=Scheduled scan: {{ $('Process Extraction').item.json.filename }} from Google Drive",
+            "Success": "={{ $('Process Extraction').item.json.success }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-activity",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [2000, 400],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "2",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $('Filter New PDFs').all().filter(i => !i.json.noNewFiles).length }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "should-send-summary",
+      "name": "Should Send Summary?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2000, 200]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Generate summary of processed files\nconst items = $input.all();\n\nconst results = items.map(item => {\n  const data = item.json.fields || item.json;\n  return {\n    filename: data.Filename || data.filename,\n    status: data.Status || (data.success ? 'Completed' : 'Failed'),\n    wordCount: data['Word Count'] || data.wordCount\n  };\n});\n\nconst successCount = results.filter(r => r.status === 'Completed').length;\nconst failCount = results.filter(r => r.status === 'Failed').length;\n\nreturn {\n  json: {\n    totalProcessed: results.length,\n    successful: successCount,\n    failed: failCount,\n    results: results,\n    timestamp: new Date().toISOString()\n  }\n};"
+      },
+      "id": "generate-summary",
+      "name": "Generate Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 200]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.NOTIFICATION_FROM_EMAIL || 'noreply@example.com' }}",
+        "toEmail": "={{ $env.NOTIFICATION_TO_EMAIL || 'admin@example.com' }}",
+        "subject": "=PDF Monitoring Rapport - {{ $json.totalProcessed }} documenten verwerkt",
+        "emailType": "html",
+        "html": "=<html>\n<body style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <div style=\"background-color: #2196F3; color: white; padding: 20px; text-align: center;\">\n    <h1>PDF Monitoring Rapport</h1>\n    <p style=\"margin: 0;\">{{ $json.timestamp }}</p>\n  </div>\n  \n  <div style=\"padding: 20px;\">\n    <h2>Samenvatting</h2>\n    <div style=\"display: flex; gap: 20px; margin-bottom: 20px;\">\n      <div style=\"flex: 1; background-color: #e3f2fd; padding: 15px; border-radius: 5px; text-align: center;\">\n        <div style=\"font-size: 24px; font-weight: bold; color: #1976D2;\">{{ $json.totalProcessed }}</div>\n        <div style=\"color: #666;\">Totaal</div>\n      </div>\n      <div style=\"flex: 1; background-color: #e8f5e9; padding: 15px; border-radius: 5px; text-align: center;\">\n        <div style=\"font-size: 24px; font-weight: bold; color: #388E3C;\">{{ $json.successful }}</div>\n        <div style=\"color: #666;\">Geslaagd</div>\n      </div>\n      <div style=\"flex: 1; background-color: #ffebee; padding: 15px; border-radius: 5px; text-align: center;\">\n        <div style=\"font-size: 24px; font-weight: bold; color: #D32F2F;\">{{ $json.failed }}</div>\n        <div style=\"color: #666;\">Mislukt</div>\n      </div>\n    </div>\n    \n    <h3>Verwerkte Documenten</h3>\n    <table style=\"width: 100%; border-collapse: collapse;\">\n      <thead>\n        <tr style=\"background-color: #f5f5f5;\">\n          <th style=\"padding: 10px; border: 1px solid #ddd; text-align: left;\">Bestandsnaam</th>\n          <th style=\"padding: 10px; border: 1px solid #ddd; text-align: center;\">Status</th>\n          <th style=\"padding: 10px; border: 1px solid #ddd; text-align: right;\">Woorden</th>\n        </tr>\n      </thead>\n      <tbody>\n        {{ $json.results.map(r => `\n        <tr>\n          <td style=\"padding: 10px; border: 1px solid #ddd;\">${r.filename}</td>\n          <td style=\"padding: 10px; border: 1px solid #ddd; text-align: center;\">\n            <span style=\"background-color: ${r.status === 'Completed' ? '#4CAF50' : '#f44336'}; color: white; padding: 2px 8px; border-radius: 3px; font-size: 12px;\">\n              ${r.status === 'Completed' ? 'OK' : 'FOUT'}\n            </span>\n          </td>\n          <td style=\"padding: 10px; border: 1px solid #ddd; text-align: right;\">${r.wordCount || 0}</td>\n        </tr>\n        `).join('') }}\n      </tbody>\n    </table>\n  </div>\n  \n  <div style=\"background-color: #f5f5f5; padding: 15px; text-align: center; font-size: 12px; color: #666;\">\n    PDF Extraction System - Automatische Google Drive Monitoring\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-summary-email",
+      "name": "Send Summary Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2440, 200],
+      "credentials": {
+        "smtp": {
+          "id": "3",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "end-no-email",
+      "name": "End (No Email)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [2440, 400]
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "List PDFs in Folder",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Already Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List PDFs in Folder": {
+      "main": [
+        [
+          {
+            "node": "Filter New PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Already Processed": {
+      "main": [
+        [
+          {
+            "node": "Filter New PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New PDFs": {
+      "main": [
+        [
+          {
+            "node": "Has New Files?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has New Files?": {
+      "main": [
+        [
+          {
+            "node": "No New Files - End",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download from Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download from Drive": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Process Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Extraction": {
+      "main": [
+        [
+          {
+            "node": "Save to Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Airtable": {
+      "main": [
+        [
+          {
+            "node": "Should Send Summary?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Send Summary?": {
+      "main": [
+        [
+          {
+            "node": "End (No Email)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Summary": {
+      "main": [
+        [
+          {
+            "node": "Send Summary Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "PDF Processing"
+    },
+    {
+      "name": "Google Drive"
+    },
+    {
+      "name": "Scheduled"
+    }
+  ],
+  "triggerCount": 1,
+  "pinData": {}
+}
