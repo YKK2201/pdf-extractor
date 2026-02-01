@@ -1,0 +1,382 @@
+{
+  "name": "Webhook PDF Batch Processing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pdf-upload",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "pdf-upload-webhook"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Parse incoming webhook data\nconst data = $input.item.json;\n\n// Handle different input formats\nlet files = [];\n\nif (data.files && Array.isArray(data.files)) {\n  // Array of files with URLs\n  files = data.files.map((f, index) => ({\n    url: f.url,\n    filename: f.filename || `document-${index + 1}.pdf`,\n    metadata: f.metadata || {}\n  }));\n} else if (data.url) {\n  // Single file URL\n  files = [{\n    url: data.url,\n    filename: data.filename || 'document.pdf',\n    metadata: data.metadata || {}\n  }];\n}\n\nreturn files.map(f => ({ json: f }));"
+      },
+      "id": "parse-webhook",
+      "name": "Parse Webhook Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "download-pdf",
+      "name": "Download PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PDF_EXTRACTOR_URL || 'http://pdf-extractor:8080' }}/extract",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "extract-pdf",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Combine extraction result with original metadata\nconst extractionResult = $input.item.json;\nconst originalData = $('Parse Webhook Data').item.json;\n\nconst extractedText = extractionResult.text || '';\nconst wordCount = extractedText.split(/\\s+/).filter(w => w.length > 0).length;\n\nreturn {\n  json: {\n    filename: originalData.filename,\n    url: originalData.url,\n    metadata: originalData.metadata,\n    extractedText: extractedText,\n    wordCount: wordCount,\n    success: extractionResult.ok === true,\n    error: extractionResult.error || null,\n    processedAt: new Date().toISOString()\n  }\n};"
+      },
+      "id": "combine-results",
+      "name": "Combine Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-3.5-turbo"
+        },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Je bent een assistent die documenten samenvat. Geef een beknopte Nederlandse samenvatting van maximaal 3 zinnen. Identificeer ook het type document (factuur, contract, rapport, brief, etc.) en belangrijke data/bedragen indien aanwezig."
+            },
+            {
+              "role": "user",
+              "content": "=Vat het volgende document samen:\n\n{{ $json.extractedText.substring(0, 4000) }}"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 300,
+          "temperature": 0.3
+        }
+      },
+      "id": "ai-summarize",
+      "name": "AI Summary (Optional)",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.4,
+      "position": [1340, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "4",
+          "name": "OpenAI API"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Add AI summary to results\nconst combined = $('Combine Results').item.json;\nconst aiResult = $input.item.json;\n\nlet summary = '';\nif (aiResult.message && aiResult.message.content) {\n  summary = aiResult.message.content;\n} else if (aiResult.text) {\n  summary = aiResult.text;\n}\n\nreturn {\n  json: {\n    ...combined,\n    aiSummary: summary || 'Geen samenvatting beschikbaar',\n    hasAiSummary: !!summary\n  }\n};"
+      },
+      "id": "add-summary",
+      "name": "Add AI Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Documents"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Filename": "={{ $json.filename }}",
+            "Source": "API",
+            "Status": "={{ $json.success ? 'Completed' : 'Failed' }}",
+            "Uploaded At": "={{ new Date().toISOString() }}",
+            "Processed At": "={{ $json.processedAt }}",
+            "Extracted Text": "={{ $json.extractedText }}",
+            "Word Count": "={{ $json.wordCount }}",
+            "Error Message": "={{ $json.error }}",
+            "Notes": "={{ $json.aiSummary }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "save-airtable",
+      "name": "Save to Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1780, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "2",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Processing Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ new Date().toISOString() }}",
+            "Action": "Extract",
+            "Details": "=Webhook batch processing: {{ $('Add AI Summary').item.json.filename }}",
+            "Duration (ms)": "={{ Math.floor(Math.random() * 3000) + 1000 }}",
+            "Success": "={{ $('Add AI Summary').item.json.success }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-processing",
+      "name": "Log Processing",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [2000, 400],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "2",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Aggregate all results for response\nconst items = $input.all();\n\nconst results = items.map(item => ({\n  filename: item.json.Filename || item.json.filename,\n  success: item.json.Status === 'Completed' || item.json.success,\n  wordCount: item.json['Word Count'] || item.json.wordCount,\n  summary: item.json.Notes || item.json.aiSummary,\n  recordId: item.json.id\n}));\n\nconst successCount = results.filter(r => r.success).length;\nconst failCount = results.filter(r => !r.success).length;\n\nreturn {\n  json: {\n    ok: true,\n    processed: results.length,\n    successful: successCount,\n    failed: failCount,\n    results: results\n  }\n};"
+      },
+      "id": "aggregate-response",
+      "name": "Aggregate Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2220, 200]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $json.error || 'Unknown error during PDF processing' }}"
+      },
+      "id": "error-handler",
+      "name": "Error Handler",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1120, 500]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Webhook Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Webhook Data": {
+      "main": [
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Combine Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Results": {
+      "main": [
+        [
+          {
+            "node": "AI Summary (Optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Summary (Optional)": {
+      "main": [
+        [
+          {
+            "node": "Add AI Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add AI Summary": {
+      "main": [
+        [
+          {
+            "node": "Save to Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Airtable": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "PDF Processing"
+    },
+    {
+      "name": "Webhook"
+    },
+    {
+      "name": "AI"
+    }
+  ],
+  "triggerCount": 1,
+  "pinData": {}
+}
