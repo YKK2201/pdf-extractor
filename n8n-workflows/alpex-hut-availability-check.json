@@ -1,0 +1,1028 @@
+{
+  "name": "Alpex - Hut Availability Check",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "klant-akkoord",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook - Klant Akkoord",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "klant-akkoord-trigger"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Bookings",
+        "id": "={{ $json.body.booking_id }}",
+        "fields": {
+          "values": [
+            {
+              "fieldId": "Status",
+              "fieldValue": "Offerte Akkoord"
+            }
+          ]
+        }
+      },
+      "id": "airtable-update-status",
+      "name": "Airtable - Update Status Offerte Akkoord",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $env.ALPEX_EMAIL }}",
+        "subject": "Klant {{ $json.body.klant_naam }} akkoord - Booking #{{ $json.body.booking_id }}",
+        "message": "Beste Alpex,\n\nKlant {{ $json.body.klant_naam }} heeft akkoord gegeven op de offerte.\n\nBooking Details:\n- Booking ID: {{ $json.body.booking_id }}\n- Klant: {{ $json.body.klant_naam }}\n- Email: {{ $json.body.klant_email }}\n- Reis periode: {{ $json.body.reis_start }} - {{ $json.body.reis_eind }}\n\nActie vereist:\nSelecteer de gewenste hutten in de Booking_Hut_Checks tabel in Airtable voor deze booking.\n\nDirect naar Airtable: {{ $env.AIRTABLE_BASE_URL }}\n\nMet vriendelijke groet,\nAlpex Automatisering",
+        "options": {}
+      },
+      "id": "email-alpex-notification",
+      "name": "Email - Notificatie naar Alpex",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [680, 300],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "filterByFormula": "AND({Booking_ID} = '{{ $json.body.booking_id }}', {Status} = 'Nieuw')",
+        "options": {}
+      },
+      "id": "airtable-poll-huts",
+      "name": "Airtable - Poll voor Hutten",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [900, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "unit": "minutes",
+        "time": 5,
+        "maxChecks": 288,
+        "checkCondition": "={{ $json.records && $json.records.length > 0 }}"
+      },
+      "id": "wait-for-huts",
+      "name": "Wait - Wacht op Hutten Selectie",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "filterByFormula": "AND({Booking_ID} = '{{ $('Webhook - Klant Akkoord').item.json.body.booking_id }}', {Status} = 'Nieuw')",
+        "options": {}
+      },
+      "id": "airtable-get-huts",
+      "name": "Airtable - Haal Hutten Op",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1340, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-hutten",
+      "name": "Loop - Voor Elke Hut",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.fields.Hut_Email }}",
+        "subject": "Verfügbarkeitsanfrage - {{ $('Webhook - Klant Akkoord').item.json.body.reis_start }} bis {{ $('Webhook - Klant Akkoord').item.json.body.reis_eind }}",
+        "message": "Sehr geehrte Damen und Herren,\n\nwir möchten gerne die Verfügbarkeit Ihrer Hütte für folgende Daten anfragen:\n\nAnreise: {{ $('Webhook - Klant Akkoord').item.json.body.reis_start }}\nAbreise: {{ $('Webhook - Klant Akkoord').item.json.body.reis_eind }}\nAnzahl Personen: {{ $('Webhook - Klant Akkoord').item.json.body.aantal_personen }}\n\nHütte: {{ $json.fields.Hut_Naam }}\n\nBitte teilen Sie uns mit, ob die Hütte zu diesen Daten verfügbar ist.\n\nBitte antworten Sie auf diese E-Mail mit:\n- \"Verfügbar\" wenn die Hütte frei ist\n- \"Nicht verfügbar\" wenn die Hütte belegt ist\n- Oder geben Sie alternative Daten an\n\nBooking Referenz: {{ $('Webhook - Klant Akkoord').item.json.body.booking_id }}-{{ $json.id }}\n\nMit freundlichen Grüßen,\nAlpex Reisen\n\n---\nAlpex Reisen\nE-Mail: {{ $env.ALPEX_EMAIL }}\nTelefon: {{ $env.ALPEX_PHONE }}",
+        "options": {
+          "replyTo": "={{ $env.ALPEX_EMAIL }}"
+        }
+      },
+      "id": "email-hut-german",
+      "name": "Email - Hut Aanvraag (Duits)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1780, 300],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "id": "={{ $json.id }}",
+        "fields": {
+          "values": [
+            {
+              "fieldId": "Status",
+              "fieldValue": "Email Verstuurd"
+            },
+            {
+              "fieldId": "Email_Verstuurd_Op",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "id": "airtable-update-email-sent",
+      "name": "Airtable - Update Email Verstuurd",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [2000, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9,
+              "daysInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "schedule-reminder-check",
+      "name": "Schedule - Dagelijkse Reminder Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 600]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "filterByFormula": "AND({Status} = 'Email Verstuurd', DATETIME_DIFF(NOW(), {Email_Verstuurd_Op}, 'days') >= 3, DATETIME_DIFF(NOW(), {Email_Verstuurd_Op}, 'days') < 7, {Reminder_Verstuurd} != TRUE())",
+        "options": {}
+      },
+      "id": "airtable-check-reminders",
+      "name": "Airtable - Check 3 Dagen Reminders",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [460, 600],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-records",
+              "leftValue": "={{ $json.records.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-reminders-needed",
+      "name": "IF - Reminders Nodig",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 600]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-reminders",
+      "name": "Loop - Reminder Emails",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [900, 520]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.fields.Hut_Email }}",
+        "subject": "Erinnerung: Verfügbarkeitsanfrage - Booking Ref: {{ $json.fields.Booking_ID }}-{{ $json.id }}",
+        "message": "Sehr geehrte Damen und Herren,\n\nwir möchten Sie höflich an unsere Verfügbarkeitsanfrage vom {{ $json.fields.Email_Verstuurd_Op }} erinnern.\n\nHütte: {{ $json.fields.Hut_Naam }}\nAnreise: {{ $json.fields.Reis_Start }}\nAbreise: {{ $json.fields.Reis_Eind }}\nAnzahl Personen: {{ $json.fields.Aantal_Personen }}\n\nWir würden uns sehr über Ihre baldige Rückmeldung freuen.\n\nBooking Referenz: {{ $json.fields.Booking_ID }}-{{ $json.id }}\n\nMit freundlichen Grüßen,\nAlpex Reisen",
+        "options": {
+          "replyTo": "={{ $env.ALPEX_EMAIL }}"
+        }
+      },
+      "id": "email-reminder-german",
+      "name": "Email - Reminder (Duits)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1120, 520],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "id": "={{ $json.id }}",
+        "fields": {
+          "values": [
+            {
+              "fieldId": "Reminder_Verstuurd",
+              "fieldValue": true
+            },
+            {
+              "fieldId": "Reminder_Verstuurd_Op",
+              "fieldValue": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "id": "airtable-update-reminder-sent",
+      "name": "Airtable - Update Reminder Verstuurd",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1340, 520],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postReceiveAction": "nothing",
+        "options": {
+          "customEmailConfig": "={{ $env.IMAP_CONFIG }}"
+        }
+      },
+      "id": "imap-trigger",
+      "name": "IMAP - Luister naar Hut Responses",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 900],
+      "credentials": {
+        "imap": {
+          "id": "imap-credentials",
+          "name": "IMAP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract booking reference from email subject or body\nconst subject = $input.item.json.subject || '';\nconst body = $input.item.json.text || '';\n\n// Pattern: Booking_ID-Hut_Check_ID (e.g., \"BK001-rec123abc\")\nconst refPattern = /Booking Ref(?:erenz)?:\\s*([A-Za-z0-9]+)-([A-Za-z0-9]+)/i;\nconst subjectMatch = subject.match(refPattern) || body.match(refPattern);\n\nlet bookingId = null;\nlet hutCheckId = null;\n\nif (subjectMatch) {\n  bookingId = subjectMatch[1];\n  hutCheckId = subjectMatch[2];\n}\n\n// Also try to extract from reply subject (Re: ...)\nconst rePattern = /([A-Za-z0-9]+)-([A-Za-z0-9]+)\\s*$/;\nconst altMatch = subject.match(rePattern);\n\nif (!bookingId && altMatch) {\n  bookingId = altMatch[1];\n  hutCheckId = altMatch[2];\n}\n\nreturn {\n  json: {\n    ...$input.item.json,\n    extracted_booking_id: bookingId,\n    extracted_hut_check_id: hutCheckId,\n    email_from: $input.item.json.from?.value?.[0]?.address || $input.item.json.from,\n    email_subject: subject,\n    email_body: body,\n    received_at: new Date().toISOString()\n  }\n};"
+      },
+      "id": "code-extract-reference",
+      "name": "Code - Extract Booking Reference",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 900]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-booking-id",
+              "leftValue": "={{ $json.extracted_booking_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "isNotEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-valid-reference",
+      "name": "IF - Geldige Referentie",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 900]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gemini-1.5-pro",
+          "mode": "list"
+        },
+        "prompt": "Analyseer de volgende email response van een berghut en bepaal de beschikbaarheidsstatus.\n\nEmail onderwerp: {{ $json.email_subject }}\n\nEmail inhoud:\n{{ $json.email_body }}\n\n---\n\nBeantwoord in het volgende JSON formaat (alleen de JSON, geen andere tekst):\n{\n  \"status\": \"Beschikbaar\" | \"Niet Beschikbaar\" | \"Onduidelijk\",\n  \"confidence\": 0.0-1.0,\n  \"reason\": \"Korte uitleg in het Nederlands\",\n  \"alternative_dates\": \"Eventuele alternatieve datums genoemd, of null\",\n  \"notes\": \"Andere relevante opmerkingen uit de email\"\n}\n\nRegels:\n- \"Beschikbaar\" als de hut expliciet aangeeft beschikbaar/vrij te zijn voor de gevraagde periode\n- \"Niet Beschikbaar\" als de hut expliciet aangeeft niet beschikbaar/bezet te zijn\n- \"Onduidelijk\" als het antwoord vaag is, vragen stelt, of niet duidelijk beschikbaarheid aangeeft\n- Duitse termen: \"verfügbar/frei\" = beschikbaar, \"nicht verfügbar/belegt/ausgebucht\" = niet beschikbaar",
+        "options": {}
+      },
+      "id": "gemini-interpret",
+      "name": "Gemini - Interpreteer Response",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [900, 820],
+      "credentials": {
+        "googleGeminiApi": {
+          "id": "gemini-credentials",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Gemini response\nconst geminiResponse = $input.item.json.response || $input.item.json.text || '';\n\nlet parsed = {\n  status: 'Onduidelijk',\n  confidence: 0,\n  reason: 'Kon response niet parsen',\n  alternative_dates: null,\n  notes: null\n};\n\ntry {\n  // Try to extract JSON from response\n  const jsonMatch = geminiResponse.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    parsed = JSON.parse(jsonMatch[0]);\n  }\n} catch (e) {\n  parsed.notes = 'Parse error: ' + e.message;\n}\n\nreturn {\n  json: {\n    ...$('IF - Geldige Referentie').item.json,\n    interpretation: parsed\n  }\n};"
+      },
+      "id": "code-parse-gemini",
+      "name": "Code - Parse Gemini Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 820]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "id": "={{ $json.extracted_hut_check_id }}",
+        "fields": {
+          "values": [
+            {
+              "fieldId": "Status",
+              "fieldValue": "={{ $json.interpretation.status }}"
+            },
+            {
+              "fieldId": "Response_Ontvangen_Op",
+              "fieldValue": "={{ $json.received_at }}"
+            },
+            {
+              "fieldId": "AI_Confidence",
+              "fieldValue": "={{ $json.interpretation.confidence }}"
+            },
+            {
+              "fieldId": "AI_Reason",
+              "fieldValue": "={{ $json.interpretation.reason }}"
+            },
+            {
+              "fieldId": "Alternatieve_Datums",
+              "fieldValue": "={{ $json.interpretation.alternative_dates }}"
+            },
+            {
+              "fieldId": "Response_Notes",
+              "fieldValue": "={{ $json.interpretation.notes }}"
+            },
+            {
+              "fieldId": "Originele_Email",
+              "fieldValue": "={{ $json.email_body }}"
+            }
+          ]
+        }
+      },
+      "id": "airtable-update-interpretation",
+      "name": "Airtable - Update Interpretatie",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1340, 820],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "filterByFormula": "{Booking_ID} = '{{ $json.extracted_booking_id }}'",
+        "options": {}
+      },
+      "id": "airtable-get-all-huts-for-booking",
+      "name": "Airtable - Haal Alle Hutten voor Booking",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1560, 820],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if all huts have responded\nconst records = $input.item.json.records || [];\n\nconst totalHuts = records.length;\nconst respondedHuts = records.filter(r => \n  ['Beschikbaar', 'Niet Beschikbaar', 'Onduidelijk'].includes(r.fields.Status)\n).length;\nconst pendingHuts = records.filter(r => \n  r.fields.Status === 'Email Verstuurd'\n);\n\n// Check if any hut email was sent more than 7 days ago\nconst now = new Date();\nconst oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);\n\nconst overdueHuts = pendingHuts.filter(r => {\n  const sentDate = new Date(r.fields.Email_Verstuurd_Op);\n  return sentDate < oneWeekAgo;\n});\n\nconst allResponded = respondedHuts === totalHuts;\nconst hasOverdue = overdueHuts.length > 0;\nconst shouldNotifyAlpex = allResponded || hasOverdue;\n\nreturn {\n  json: {\n    booking_id: records[0]?.fields.Booking_ID,\n    total_huts: totalHuts,\n    responded_huts: respondedHuts,\n    pending_huts: pendingHuts.length,\n    overdue_huts: overdueHuts.length,\n    all_responded: allResponded,\n    has_overdue: hasOverdue,\n    should_notify_alpex: shouldNotifyAlpex,\n    summary: records.map(r => ({\n      hut_naam: r.fields.Hut_Naam,\n      status: r.fields.Status,\n      response_date: r.fields.Response_Ontvangen_Op\n    }))\n  }\n};"
+      },
+      "id": "code-check-all-responded",
+      "name": "Code - Check Alle Responses",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 820]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "should-notify",
+              "leftValue": "={{ $json.should_notify_alpex }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-notify-alpex",
+      "name": "IF - Notificeer Alpex",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2000, 820]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $env.ALPEX_EMAIL }}",
+        "subject": "Hut Beschikbaarheid Update - Booking #{{ $json.booking_id }}",
+        "message": "Beste Alpex,\n\nHier is een update over de hut beschikbaarheid voor Booking #{{ $json.booking_id }}.\n\n📊 Samenvatting:\n- Totaal aantal hutten: {{ $json.total_huts }}\n- Responses ontvangen: {{ $json.responded_huts }}\n- Wachtend: {{ $json.pending_huts }}\n- Vervallen (>7 dagen): {{ $json.overdue_huts }}\n\n{{ $json.all_responded ? '✅ Alle hutten hebben gereageerd!' : '⏰ Sommige hutten hebben nog niet gereageerd (deadline verstreken).' }}\n\n📋 Details per hut:\n{{ $json.summary.map(h => `- ${h.hut_naam}: ${h.status}${h.response_date ? ' (ontvangen: ' + h.response_date + ')' : ''}`).join('\\n') }}\n\nBekijk de details in Airtable: {{ $env.AIRTABLE_BASE_URL }}\n\nMet vriendelijke groet,\nAlpex Automatisering",
+        "options": {}
+      },
+      "id": "email-alpex-summary",
+      "name": "Email - Samenvatting naar Alpex",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2220, 740],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10,
+              "daysInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "schedule-weekly-check",
+      "name": "Schedule - Wekelijkse Deadline Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 1200]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "filterByFormula": "AND({Status} = 'Email Verstuurd', DATETIME_DIFF(NOW(), {Email_Verstuurd_Op}, 'days') >= 7)",
+        "options": {}
+      },
+      "id": "airtable-check-overdue",
+      "name": "Airtable - Check Vervallen Requests",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [460, 1200],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-overdue",
+              "leftValue": "={{ $json.records.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-has-overdue",
+      "name": "IF - Heeft Vervallen",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Group overdue huts by booking\nconst records = $input.item.json.records || [];\n\nconst byBooking = {};\nfor (const record of records) {\n  const bookingId = record.fields.Booking_ID;\n  if (!byBooking[bookingId]) {\n    byBooking[bookingId] = [];\n  }\n  byBooking[bookingId].push({\n    hut_naam: record.fields.Hut_Naam,\n    email_sent: record.fields.Email_Verstuurd_Op,\n    id: record.id\n  });\n}\n\nreturn Object.entries(byBooking).map(([bookingId, huts]) => ({\n  json: {\n    booking_id: bookingId,\n    overdue_huts: huts,\n    count: huts.length\n  }\n}));"
+      },
+      "id": "code-group-by-booking",
+      "name": "Code - Groepeer per Booking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 1120]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $env.ALPEX_EMAIL }}",
+        "subject": "⚠️ Vervallen Hut Requests - Booking #{{ $json.booking_id }}",
+        "message": "Beste Alpex,\n\n⚠️ De volgende hutten hebben niet gereageerd binnen 7 dagen voor Booking #{{ $json.booking_id }}:\n\n{{ $json.overdue_huts.map(h => `- ${h.hut_naam} (email verstuurd: ${h.email_sent})`).join('\\n') }}\n\nTotaal: {{ $json.count }} hut(ten) zonder reactie.\n\nAanbevolen acties:\n1. Telefonisch contact opnemen met de hutten\n2. Alternatieve hutten selecteren\n3. Status handmatig bijwerken in Airtable\n\nBekijk details in Airtable: {{ $env.AIRTABLE_BASE_URL }}\n\nMet vriendelijke groet,\nAlpex Automatisering",
+        "options": {}
+      },
+      "id": "email-overdue-notification",
+      "name": "Email - Vervallen Notificatie",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1120, 1120],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "workflow-3-trigger",
+        "options": {}
+      },
+      "id": "webhook-workflow-3",
+      "name": "Webhook - Trigger van Workflow 3",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 1500],
+      "webhookId": "workflow-3-trigger"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "application": "={{ $env.AIRTABLE_APP_ID }}",
+        "table": "Booking_Hut_Checks",
+        "filterByFormula": "{Booking_ID} = '{{ $json.body.booking_id }}'",
+        "options": {}
+      },
+      "id": "airtable-get-booking-status",
+      "name": "Airtable - Haal Booking Status",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [460, 1500],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ booking_id: $json.body.booking_id, huts: $('Airtable - Haal Booking Status').item.json.records }) }}",
+        "options": {}
+      },
+      "id": "respond-webhook-3",
+      "name": "Respond - Workflow 3 Data",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [680, 1500]
+    }
+  ],
+  "connections": {
+    "Webhook - Klant Akkoord": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Update Status Offerte Akkoord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Update Status Offerte Akkoord": {
+      "main": [
+        [
+          {
+            "node": "Email - Notificatie naar Alpex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Notificatie naar Alpex": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Poll voor Hutten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Poll voor Hutten": {
+      "main": [
+        [
+          {
+            "node": "Wait - Wacht op Hutten Selectie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait - Wacht op Hutten Selectie": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Haal Hutten Op",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Haal Hutten Op": {
+      "main": [
+        [
+          {
+            "node": "Loop - Voor Elke Hut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop - Voor Elke Hut": {
+      "main": [
+        [
+          {
+            "node": "Email - Hut Aanvraag (Duits)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Email - Hut Aanvraag (Duits)": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Update Email Verstuurd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Update Email Verstuurd": {
+      "main": [
+        [
+          {
+            "node": "Loop - Voor Elke Hut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule - Dagelijkse Reminder Check": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Check 3 Dagen Reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Check 3 Dagen Reminders": {
+      "main": [
+        [
+          {
+            "node": "IF - Reminders Nodig",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Reminders Nodig": {
+      "main": [
+        [
+          {
+            "node": "Loop - Reminder Emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Loop - Reminder Emails": {
+      "main": [
+        [
+          {
+            "node": "Email - Reminder (Duits)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Email - Reminder (Duits)": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Update Reminder Verstuurd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Update Reminder Verstuurd": {
+      "main": [
+        [
+          {
+            "node": "Loop - Reminder Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IMAP - Luister naar Hut Responses": {
+      "main": [
+        [
+          {
+            "node": "Code - Extract Booking Reference",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Extract Booking Reference": {
+      "main": [
+        [
+          {
+            "node": "IF - Geldige Referentie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Geldige Referentie": {
+      "main": [
+        [
+          {
+            "node": "Gemini - Interpreteer Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Gemini - Interpreteer Response": {
+      "main": [
+        [
+          {
+            "node": "Code - Parse Gemini Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Parse Gemini Response": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Update Interpretatie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Update Interpretatie": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Haal Alle Hutten voor Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Haal Alle Hutten voor Booking": {
+      "main": [
+        [
+          {
+            "node": "Code - Check Alle Responses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Check Alle Responses": {
+      "main": [
+        [
+          {
+            "node": "IF - Notificeer Alpex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Notificeer Alpex": {
+      "main": [
+        [
+          {
+            "node": "Email - Samenvatting naar Alpex",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Schedule - Wekelijkse Deadline Check": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Check Vervallen Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Check Vervallen Requests": {
+      "main": [
+        [
+          {
+            "node": "IF - Heeft Vervallen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Heeft Vervallen": {
+      "main": [
+        [
+          {
+            "node": "Code - Groepeer per Booking",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Code - Groepeer per Booking": {
+      "main": [
+        [
+          {
+            "node": "Email - Vervallen Notificatie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Trigger van Workflow 3": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Haal Booking Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Haal Booking Status": {
+      "main": [
+        [
+          {
+            "node": "Respond - Workflow 3 Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "timezone": "Europe/Amsterdam"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Alpex",
+      "id": "alpex-tag"
+    },
+    {
+      "name": "Hut Booking",
+      "id": "hut-booking-tag"
+    }
+  ],
+  "triggerCount": 4,
+  "pinData": {},
+  "versionId": "1"
+}
