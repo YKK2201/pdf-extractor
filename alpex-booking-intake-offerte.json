@@ -1,0 +1,488 @@
+{
+  "name": "Alpex - Booking Intake & Offerte",
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postReceiveAction": "nothing",
+        "options": {}
+      },
+      "id": "imap-trigger",
+      "name": "IMAP Email Trigger",
+      "type": "n8n-nodes-base.imapTrigger",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "credentials": {
+        "imap": {
+          "id": "IMAP_CREDENTIAL_ID",
+          "name": "booking@alpex-skitochten.nl"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "modelId": {
+          "__rl": true,
+          "value": "gemini-1.5-pro",
+          "mode": "list",
+          "cachedResultName": "gemini-1.5-pro"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Analyseer de volgende email en extraheer de volgende gegevens in JSON formaat:\n- land: het bestemmingsland van de skitocht\n- dagen: aantal dagen van de reis (als getal)\n- personen: aantal personen (als getal)\n- startdatum: de startdatum van de reis (in YYYY-MM-DD formaat)\n- klant_naam: naam van de klant\n- klant_email: email adres van de klant\n\nGeef ALLEEN een geldig JSON object terug, zonder extra tekst.\n\nEmail inhoud:\n{{ $json.text }}\n\nVan: {{ $json.from }}\nOnderwerp: {{ $json.subject }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "gemini-extract",
+      "name": "Gemini - Extract Booking Data",
+      "type": "@google/gemini",
+      "typeVersion": 1,
+      "position": [480, 300],
+      "credentials": {
+        "googleGeminiApi": {
+          "id": "GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json.text || $input.first().json.content;\n\n// Parse de JSON response van Gemini\nlet bookingData;\ntry {\n  // Probeer JSON te extraheren uit de response\n  const jsonMatch = response.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    bookingData = JSON.parse(jsonMatch[0]);\n  } else {\n    throw new Error('Geen JSON gevonden in response');\n  }\n} catch (e) {\n  throw new Error('Kon booking data niet parsen: ' + e.message);\n}\n\n// Haal originele email data op\nconst emailData = $('IMAP Email Trigger').first().json;\n\nreturn {\n  json: {\n    land: bookingData.land,\n    dagen: parseInt(bookingData.dagen),\n    personen: parseInt(bookingData.personen),\n    startdatum: bookingData.startdatum,\n    klant_naam: bookingData.klant_naam || emailData.from?.text || emailData.from,\n    klant_email: bookingData.klant_email || emailData.from?.address || emailData.from,\n    email_onderwerp: emailData.subject,\n    email_body: emailData.text,\n    ontvangen_op: new Date().toISOString()\n  }\n};"
+      },
+      "id": "parse-gemini-response",
+      "name": "Parse Gemini Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "baseId": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "tableId": {
+          "__rl": true,
+          "value": "Bookings",
+          "mode": "list",
+          "cachedResultName": "Bookings"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Land": "={{ $json.land }}",
+            "Dagen": "={{ $json.dagen }}",
+            "Personen": "={{ $json.personen }}",
+            "Startdatum": "={{ $json.startdatum }}",
+            "Klant Naam": "={{ $json.klant_naam }}",
+            "Klant Email": "={{ $json.klant_email }}",
+            "Email Onderwerp": "={{ $json.email_onderwerp }}",
+            "Ontvangen Op": "={{ $json.ontvangen_op }}",
+            "Status": "Nieuw"
+          },
+          "cachedFieldsName": {}
+        },
+        "options": {}
+      },
+      "id": "airtable-create",
+      "name": "Airtable - Create Booking",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [960, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const booking = $('Parse Gemini Response').first().json;\nconst airtableRecord = $input.first().json;\n\n// Bouw de bestandsnaam op basis van booking data\nconst fileName = `Offerte-skihuttentocht-${booking.land}-${booking.dagen}dagen-${booking.personen}personen.pdf`;\n\nreturn {\n  json: {\n    ...booking,\n    airtable_record_id: airtableRecord.id,\n    offerte_bestandsnaam: fileName,\n    search_query: fileName\n  }\n};"
+      },
+      "id": "prepare-onedrive-search",
+      "name": "Prepare OneDrive Search",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "search",
+        "query": "={{ $json.search_query }}",
+        "options": {}
+      },
+      "id": "onedrive-search",
+      "name": "OneDrive - Zoek Offerte PDF",
+      "type": "n8n-nodes-base.microsoftOneDrive",
+      "typeVersion": 1,
+      "position": [1440, 300],
+      "credentials": {
+        "microsoftOneDriveOAuth2Api": {
+          "id": "ONEDRIVE_CREDENTIAL_ID",
+          "name": "Microsoft OneDrive"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "download",
+        "fileId": "={{ $json.id }}",
+        "options": {}
+      },
+      "id": "onedrive-download",
+      "name": "OneDrive - Download PDF",
+      "type": "n8n-nodes-base.microsoftOneDrive",
+      "typeVersion": 1,
+      "position": [1680, 300],
+      "credentials": {
+        "microsoftOneDriveOAuth2Api": {
+          "id": "ONEDRIVE_CREDENTIAL_ID",
+          "name": "Microsoft OneDrive"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst currentHour = now.getHours();\n\n// Check of het tussen 08:00 en 10:00 is\nconst isBetween8And10 = currentHour >= 8 && currentHour < 10;\n\n// Bereken wait tijd in minuten\nlet waitMinutes = 0;\n\nif (isBetween8And10) {\n  // 2 uur wachten\n  waitMinutes = 120;\n} else {\n  // Geen wachttijd buiten het tijdsvenster\n  waitMinutes = 0;\n}\n\nconst bookingData = $('Prepare OneDrive Search').first().json;\nconst fileData = $('OneDrive - Search Offerte PDF').first().json;\nconst binaryData = $input.first().binary;\n\nreturn {\n  json: {\n    ...bookingData,\n    file_id: fileData?.id,\n    file_name: fileData?.name,\n    wait_minutes: waitMinutes,\n    should_wait: isBetween8And10,\n    current_hour: currentHour\n  },\n  binary: binaryData\n};"
+      },
+      "id": "calculate-wait-time",
+      "name": "Calculate Wait Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1920, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-wait",
+              "leftValue": "={{ $json.should_wait }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-should-wait",
+      "name": "IF - Should Wait?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2160, 300]
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "hours"
+      },
+      "id": "wait-2-hours",
+      "name": "Wait - 2 Uur Delay",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2400, 200],
+      "webhookId": "wait-webhook-id"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge node - verzamel alle data voor email\nconst bookingData = $('Calculate Wait Time').first().json;\nconst binaryData = $('Calculate Wait Time').first().binary;\n\nreturn {\n  json: bookingData,\n  binary: binaryData\n};"
+      },
+      "id": "merge-after-wait",
+      "name": "Merge After Wait",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2640, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "booking@alpex-skitochten.nl",
+        "toEmail": "={{ $json.klant_email }}",
+        "subject": "=Uw offerte voor skihuttentocht {{ $json.land }} - {{ $json.dagen }} dagen",
+        "emailType": "html",
+        "html": "=<html>\n<body style=\"font-family: Arial, sans-serif; line-height: 1.6; color: #333;\">\n<div style=\"max-width: 600px; margin: 0 auto; padding: 20px;\">\n\n<h2 style=\"color: #2c5282;\">Beste {{ $json.klant_naam }},</h2>\n\n<p>Hartelijk dank voor uw interesse in onze skihuttentocht!</p>\n\n<p>In de bijlage vindt u de offerte voor:</p>\n\n<table style=\"background-color: #f7fafc; padding: 15px; border-radius: 8px; width: 100%; margin: 20px 0;\">\n<tr><td><strong>Bestemming:</strong></td><td>{{ $json.land }}</td></tr>\n<tr><td><strong>Duur:</strong></td><td>{{ $json.dagen }} dagen</td></tr>\n<tr><td><strong>Aantal personen:</strong></td><td>{{ $json.personen }}</td></tr>\n<tr><td><strong>Startdatum:</strong></td><td>{{ $json.startdatum }}</td></tr>\n</table>\n\n<p>Heeft u vragen over de offerte of wilt u direct boeken? \nReageer dan op deze email of bel ons op <strong>+31 (0)20 123 4567</strong>.</p>\n\n<p>Wij horen graag van u!</p>\n\n<p>Met vriendelijke groet,<br>\n<strong>Team Alpex Skitochten</strong></p>\n\n<hr style=\"border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;\">\n<p style=\"font-size: 12px; color: #718096;\">\nAlpex Skitochten B.V.<br>\ninfo@alpex-skitochten.nl | www.alpex-skitochten.nl\n</p>\n\n</div>\n</body>\n</html>",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "binaryPropertyName": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "send-email-offerte",
+      "name": "Send Email - Offerte naar Klant",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2880, 300],
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CREDENTIAL_ID",
+          "name": "SMTP booking@alpex-skitochten.nl"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "baseId": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "tableId": {
+          "__rl": true,
+          "value": "Bookings",
+          "mode": "list",
+          "cachedResultName": "Bookings"
+        },
+        "id": "={{ $('Merge After Wait').first().json.airtable_record_id }}",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Offerte Verstuurd",
+            "Offerte Verstuurd Op": "={{ new Date().toISOString() }}"
+          },
+          "cachedFieldsName": {}
+        },
+        "options": {}
+      },
+      "id": "airtable-update-status",
+      "name": "Airtable - Update Status",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [3120, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alpex-booking-response",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-wait-response",
+      "name": "Wait for Webhook - Response van Workflow 2",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [3360, 300],
+      "webhookId": "alpex-booking-response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verwerk de webhook data van Workflow 2\nconst webhookData = $input.first().json;\nconst bookingData = $('Merge After Wait').first().json;\n\nreturn {\n  json: {\n    ...bookingData,\n    webhook_response: webhookData,\n    response_received_at: new Date().toISOString(),\n    workflow_status: 'completed'\n  }\n};"
+      },
+      "id": "process-webhook-response",
+      "name": "Process Webhook Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3600, 300]
+    }
+  ],
+  "connections": {
+    "IMAP Email Trigger": {
+      "main": [
+        [
+          {
+            "node": "Gemini - Extract Booking Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini - Extract Booking Data": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Gemini Response": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Create Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Create Booking": {
+      "main": [
+        [
+          {
+            "node": "Prepare OneDrive Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare OneDrive Search": {
+      "main": [
+        [
+          {
+            "node": "OneDrive - Zoek Offerte PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OneDrive - Zoek Offerte PDF": {
+      "main": [
+        [
+          {
+            "node": "OneDrive - Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OneDrive - Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Calculate Wait Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Wait Time": {
+      "main": [
+        [
+          {
+            "node": "IF - Should Wait?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Should Wait?": {
+      "main": [
+        [
+          {
+            "node": "Wait - 2 Uur Delay",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge After Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait - 2 Uur Delay": {
+      "main": [
+        [
+          {
+            "node": "Merge After Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge After Wait": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Offerte naar Klant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Offerte naar Klant": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Update Status": {
+      "main": [
+        [
+          {
+            "node": "Wait for Webhook - Response van Workflow 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Webhook - Response van Workflow 2": {
+      "main": [
+        [
+          {
+            "node": "Process Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Alpex",
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "Booking",
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z"
+    }
+  ],
+  "triggerCount": 1,
+  "pinData": {}
+}
