@@ -1,0 +1,845 @@
+{
+  "name": "Alpex - 1. Booking Intake & Offerte",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "postProcessAction": "read",
+        "options": {
+          "customEmailConfig": "imap.gmail.com",
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "node-1",
+      "name": "Email Trigger - Nieuwe Aanvragen",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "credentials": {
+        "imap": {
+          "id": "IMAP_CREDENTIAL_ID",
+          "name": "IMAP - booking@alpex-skitochten.nl"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.subject }}",
+              "rightValue": "Re:",
+              "operator": {
+                "type": "string",
+                "operation": "notContains"
+              }
+            },
+            {
+              "id": "condition-2",
+              "leftValue": "={{ $json.subject }}",
+              "rightValue": "RE:",
+              "operator": {
+                "type": "string",
+                "operation": "notContains"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-2",
+      "name": "Filter Nieuwe Emails",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gemini-2.0-flash-exp",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "Je bent een assistent voor Alpex Skitochten die klant aanvragen analyseert.\n\nAnalyseer deze email en extraheer:\n\n1. Klant naam (probeer voor- en achternaam te vinden)\n2. Telefoon nummer (indien vermeld)\n3. Land (Oostenrijk, Zwitserland, Italië, Frankrijk, Duitsland)\n4. Aantal dagen voor de skitocht\n5. Aantal personen\n6. Gewenste startdatum (formaat: YYYY-MM-DD, of null als niet vermeld)\n7. Email adres van afzender\n\nEmail:\nVan: {{ $json.from }}\nOnderwerp: {{ $json.subject }}\nInhoud:\n{{ $json.textPlain || $json.textHtml }}\n\nGeef het antwoord in dit EXACTE JSON formaat (zonder extra tekst of markdown):\n{\n  \"naam\": \"Voor- en Achternaam\",\n  \"telefoon\": \"+31612345678 of null\",\n  \"land\": \"Oostenrijk\",\n  \"dagen\": 7,\n  \"personen\": 4,\n  \"startdatum\": \"2027-02-15\" of null,\n  \"email\": \"klant@email.nl\"\n}\n\nAls iets niet te vinden is, gebruik dan null (behalve voor email - haal dit uit Van veld)."
+            }
+          ]
+        }
+      },
+      "id": "node-3",
+      "name": "Gemini - Parse Email",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [680, 300],
+      "credentials": {
+        "googleGeminiApi": {
+          "id": "GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Gemini JSON response\nconst response = $input.first().json.response;\n\n// Remove markdown code blocks if present\nlet cleanResponse = response\n  .replace(/```json\\n?/g, '')\n  .replace(/```\\n?/g, '')\n  .trim();\n\n// Parse JSON\nconst parsed = JSON.parse(cleanResponse);\n\n// Get original email data\nconst emailData = $input.first().json;\n\n// Return structured data\nreturn {\n  json: {\n    klant_naam: parsed.naam,\n    email: parsed.email || emailData.from,\n    telefoon: parsed.telefoon,\n    land: parsed.land,\n    aantal_dagen: parsed.dagen,\n    aantal_personen: parsed.personen,\n    gewenste_startdatum: parsed.startdatum,\n    original_email_body: emailData.textPlain || emailData.textHtml,\n    original_subject: emailData.subject\n  }\n};"
+      },
+      "id": "node-4",
+      "name": "Parse JSON Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Bookings",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Klant_Naam": "={{ $json.klant_naam }}",
+            "Email": "={{ $json.email }}",
+            "Telefoon": "={{ $json.telefoon }}",
+            "Land": "={{ $json.land }}",
+            "Aantal_Dagen": "={{ $json.aantal_dagen }}",
+            "Aantal_Personen": "={{ $json.aantal_personen }}",
+            "Gewenste_Startdatum": "={{ $json.gewenste_startdatum }}",
+            "Status": "Nieuwe Aanvraag",
+            "Original_Email_Body": "={{ $json.original_email_body }}"
+          }
+        }
+      },
+      "id": "node-5",
+      "name": "Airtable - Create Booking",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1120, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable API Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "search",
+        "folderId": "/Alpex Skitochten/2027/Alpexplore/offertes",
+        "query": "=Offerte-skihuttentocht-{{ $json.Land.toLowerCase() }}-{{ $json.Aantal_Dagen }}dagen-{{ $json.Aantal_Personen }}personen.pdf"
+      },
+      "id": "node-6",
+      "name": "OneDrive - Zoek Offerte",
+      "type": "n8n-nodes-base.microsoftOneDrive",
+      "typeVersion": 2,
+      "position": [1340, 300],
+      "credentials": {
+        "microsoftOneDriveOAuth2Api": {
+          "id": "ONEDRIVE_CREDENTIAL_ID",
+          "name": "Microsoft OneDrive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-check-offerte",
+              "leftValue": "={{ $json.id !== undefined }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-7",
+      "name": "Check Offerte Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "download",
+        "fileId": "={{ $json.id }}",
+        "options": {
+          "binaryPropertyName": "offerte_pdf"
+        }
+      },
+      "id": "node-8",
+      "name": "OneDrive - Download Offerte",
+      "type": "n8n-nodes-base.microsoftOneDrive",
+      "typeVersion": 2,
+      "position": [1780, 240],
+      "credentials": {
+        "microsoftOneDriveOAuth2Api": {
+          "id": "ONEDRIVE_CREDENTIAL_ID",
+          "name": "Microsoft OneDrive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "hours"
+      },
+      "id": "node-9",
+      "name": "Wait - 2 uur delay",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [2000, 240],
+      "webhookId": "alpex-offerte-delay"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if current time is between 08:00 and 10:00\nconst now = new Date();\nconst hours = now.getHours();\n\nif (hours >= 8 && hours < 10) {\n  // Within time window, continue\n  return { json: $input.first().json };\n} else {\n  // Outside time window, wait until next 08:00\n  const tomorrow8AM = new Date();\n  tomorrow8AM.setDate(tomorrow8AM.getDate() + (hours >= 10 ? 1 : 0));\n  tomorrow8AM.setHours(8, 0, 0, 0);\n  \n  const waitMs = tomorrow8AM - now;\n  \n  return {\n    json: {\n      ...($input.first().json),\n      additional_wait_ms: waitMs\n    }\n  };\n}"
+      },
+      "id": "node-10",
+      "name": "Check Time Window",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 240]
+    },
+    {
+      "parameters": {
+        "fromEmail": "booking@alpex-skitochten.nl",
+        "toEmail": "={{ $('Airtable - Create Booking').item.json.Email }}",
+        "subject": "=Jouw offerte voor een {{ $('Airtable - Create Booking').item.json.Aantal_Dagen }}-daagse skihuttentocht in {{ $('Airtable - Create Booking').item.json.Land }}",
+        "message": "=Beste {{ $('Airtable - Create Booking').item.json.Klant_Naam.split(' ')[0] }},\n\nWat leuk dat je interesse hebt in onze skihuttentochten!\n\nIn de bijlage vind je de offerte voor jullie avontuur. We hebben er super veel zin in om dit voor jullie te organiseren!\n\nMocht je akkoord zijn met de offerte, laat het ons dan even weten door te antwoorden op deze mail. Dan gaan we direct voor jullie aan de slag met het checken van de beschikbaarheid bij de hutten.\n\nHeb je nog vragen? Stel ze gerust!\n\nSportieve groet,\nTeam Alpex Skitochten\n\n---\nAlpex Skitochten\nbooking@alpex-skitochten.nl\nwww.alpex-skitochten.nl",
+        "options": {
+          "attachments": "offerte_pdf"
+        }
+      },
+      "id": "node-11",
+      "name": "Send Email - Offerte",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [2440, 240],
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CREDENTIAL_ID",
+          "name": "SMTP - booking@alpex-skitochten.nl"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Bookings",
+          "mode": "list"
+        },
+        "id": "={{ $('Airtable - Create Booking').item.json.id }}",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Offerte Verstuurd",
+            "Offerte_Verstuurd_Op": "={{ $now.toISO() }}",
+            "Offerte_Bestandsnaam": "={{ $('OneDrive - Zoek Offerte').item.json.name }}"
+          }
+        }
+      },
+      "id": "node-12",
+      "name": "Airtable - Update Status",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [2660, 240],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable API Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "postProcessAction": "read",
+        "options": {
+          "customEmailConfig": "imap.gmail.com",
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "node-13",
+      "name": "Email Trigger - Check Replies",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 600],
+      "credentials": {
+        "imap": {
+          "id": "IMAP_CREDENTIAL_ID",
+          "name": "IMAP - booking@alpex-skitochten.nl"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-reply",
+              "leftValue": "={{ $json.subject }}",
+              "rightValue": "Re:",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-14",
+      "name": "Filter Only Replies",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 600]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Bookings",
+          "mode": "list"
+        },
+        "filterByFormula": "=AND({Email} = '{{ $json.from }}', {Status} = 'Offerte Verstuurd')"
+      },
+      "id": "node-15",
+      "name": "Airtable - Find Booking",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [680, 600],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable API Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-booking-found",
+              "leftValue": "={{ $json.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-16",
+      "name": "Check Booking Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 600]
+    },
+    {
+      "parameters": {
+        "fromEmail": "booking@alpex-skitochten.nl",
+        "toEmail": "jouw-email@alpex.nl",
+        "subject": "=ERROR: Offerte niet gevonden voor booking #{{ $('Airtable - Create Booking').item.json.id }}",
+        "message": "=Er is geen offerte gevonden voor:\n\nBooking ID: {{ $('Airtable - Create Booking').item.json.id }}\nKlant: {{ $('Airtable - Create Booking').item.json.Klant_Naam }}\nLand: {{ $('Airtable - Create Booking').item.json.Land }}\nDagen: {{ $('Airtable - Create Booking').item.json.Aantal_Dagen }}\nPersonen: {{ $('Airtable - Create Booking').item.json.Aantal_Personen }}\n\nGezocht naar bestand:\nOfferte-skihuttentocht-{{ $('Airtable - Create Booking').item.json.Land.toLowerCase() }}-{{ $('Airtable - Create Booking').item.json.Aantal_Dagen }}dagen-{{ $('Airtable - Create Booking').item.json.Aantal_Personen }}personen.pdf\n\nControleer de OneDrive map en stuur handmatig een offerte."
+      },
+      "id": "node-17",
+      "name": "Send Alert - Offerte Missing",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1780, 360],
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CREDENTIAL_ID",
+          "name": "SMTP - booking@alpex-skitochten.nl"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gemini-2.0-flash-exp",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Analyseer deze email reply en bepaal of de klant AKKOORD gaat met de offerte.\n\nZoek naar zinnen zoals:\n- \"akkoord\"\n- \"ja graag\"\n- \"prima\"\n- \"ga door\"\n- \"reserveer maar\"\n- \"boeken\"\n- positieve bevestiging\n\nEmail inhoud:\n{{ $('Email Trigger - Check Replies').item.json.textPlain || $('Email Trigger - Check Replies').item.json.textHtml }}\n\nGeef antwoord in dit EXACTE JSON formaat (geen extra tekst):\n{\n  \"akkoord\": true of false,\n  \"reden\": \"korte uitleg\"\n}"
+            }
+          ]
+        }
+      },
+      "id": "node-18",
+      "name": "Gemini - Check Akkoord",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [1120, 600],
+      "credentials": {
+        "googleGeminiApi": {
+          "id": "GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json.response;\nconst cleanResponse = response.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\nconst parsed = JSON.parse(cleanResponse);\n\nreturn {\n  json: {\n    akkoord: parsed.akkoord,\n    reden: parsed.reden,\n    booking_id: $('Airtable - Find Booking').first().json.id\n  }\n};"
+      },
+      "id": "node-19",
+      "name": "Parse Akkoord Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 600]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-akkoord",
+              "leftValue": "={{ $json.akkoord }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-20",
+      "name": "Is Akkoord?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1560, 600]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Bookings",
+          "mode": "list"
+        },
+        "id": "={{ $json.booking_id }}",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Offerte Akkoord",
+            "Offerte_Akkoord_Op": "={{ $now.toISO() }}"
+          }
+        }
+      },
+      "id": "node-21",
+      "name": "Airtable - Set Offerte Akkoord",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1780, 540],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable API Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_WEBHOOK_URL }}/webhook/alpex-hut-check-start",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "booking_id",
+              "value": "={{ $json.booking_id }}"
+            }
+          ]
+        }
+      },
+      "id": "node-22",
+      "name": "Trigger Workflow 2 - Hut Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [2000, 540]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alpex-manual-offerte-sent",
+        "options": {}
+      },
+      "id": "node-23",
+      "name": "Webhook - Manual Offerte Sent",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [2440, 420],
+      "webhookId": "alpex-manual-offerte"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Bookings",
+          "mode": "list"
+        },
+        "id": "={{ $json.booking_id }}",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Offerte Verstuurd",
+            "Offerte_Verstuurd_Op": "={{ $now.toISO() }}",
+            "Notes": "Handmatig verstuurd"
+          }
+        }
+      },
+      "id": "node-24",
+      "name": "Airtable - Update Manual Send",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [2660, 420],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable API Token"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Email Trigger - Nieuwe Aanvragen": {
+      "main": [
+        [
+          {
+            "node": "Filter Nieuwe Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Nieuwe Emails": {
+      "main": [
+        [
+          {
+            "node": "Gemini - Parse Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Gemini - Parse Email": {
+      "main": [
+        [
+          {
+            "node": "Parse JSON Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse JSON Response": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Create Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - Create Booking": {
+      "main": [
+        [
+          {
+            "node": "OneDrive - Zoek Offerte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OneDrive - Zoek Offerte": {
+      "main": [
+        [
+          {
+            "node": "Check Offerte Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Offerte Found": {
+      "main": [
+        [
+          {
+            "node": "OneDrive - Download Offerte",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Alert - Offerte Missing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OneDrive - Download Offerte": {
+      "main": [
+        [
+          {
+            "node": "Wait - 2 uur delay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait - 2 uur delay": {
+      "main": [
+        [
+          {
+            "node": "Check Time Window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Time Window": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Offerte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email - Offerte": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Trigger - Check Replies": {
+      "main": [
+        [
+          {
+            "node": "Filter Only Replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Only Replies": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Find Booking",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Airtable - Find Booking": {
+      "main": [
+        [
+          {
+            "node": "Check Booking Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Booking Found": {
+      "main": [
+        [
+          {
+            "node": "Gemini - Check Akkoord",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Gemini - Check Akkoord": {
+      "main": [
+        [
+          {
+            "node": "Parse Akkoord Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Akkoord Response": {
+      "main": [
+        [
+          {
+            "node": "Is Akkoord?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Akkoord?": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Set Offerte Akkoord",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Airtable - Set Offerte Akkoord": {
+      "main": [
+        [
+          {
+            "node": "Trigger Workflow 2 - Hut Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Manual Offerte Sent": {
+      "main": [
+        [
+          {
+            "node": "Airtable - Update Manual Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Alpex",
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "Booking",
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z"
+    }
+  ],
+  "triggerCount": 3,
+  "pinData": {},
+  "meta": {
+    "instanceId": "alpex-n8n-instance"
+  }
+}
